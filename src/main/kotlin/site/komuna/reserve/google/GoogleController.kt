@@ -1,0 +1,51 @@
+package site.komuna.reserve.google
+
+import org.springframework.http.HttpStatus
+import org.springframework.http.ResponseEntity
+import org.springframework.security.access.prepost.PreAuthorize
+import org.springframework.web.bind.annotation.GetMapping
+import org.springframework.web.bind.annotation.PostMapping
+import org.springframework.web.bind.annotation.RequestMapping
+import org.springframework.web.bind.annotation.RequestParam
+import org.springframework.web.bind.annotation.RestController
+import java.net.URI
+
+@RestController
+@RequestMapping("/google")
+class GoogleController(
+    private val googleService: GoogleService,
+    private val properties: GoogleCalendarProperties,
+) {
+
+    @GetMapping("/connect")
+    @PreAuthorize("hasRole('ADMIN')")
+    fun connect(): GoogleConnectResponse =
+        GoogleConnectResponse(
+            url = googleService.connect()
+        )
+
+    @GetMapping("/callback")
+    fun callback(
+        @RequestParam code: String,
+        @RequestParam state: String,
+    ): ResponseEntity<Void> {
+        googleService.handleCallback(code, state)
+
+        return ResponseEntity
+            .status(HttpStatus.FOUND)
+            .location(URI.create(properties.frontendUrl))
+            .build()
+    }
+
+    @PostMapping("/disconnect")
+    @PreAuthorize("hasRole('ADMIN')")
+    fun disconnect(): ResponseEntity<Void> {
+        googleService.disconnect()
+        return ResponseEntity.noContent().build()
+    }
+
+    @GetMapping("/status")
+    @PreAuthorize("hasRole('ADMIN')")
+    fun status(): Map<String, Boolean> =
+        mapOf("connected" to googleService.isConnected())
+}

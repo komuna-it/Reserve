@@ -88,8 +88,9 @@ class SecurityConfig(
                     .requestMatchers("/sse").permitAll()
                     .requestMatchers("/users/forgotPassword").permitAll()
                     .requestMatchers("/policy/**").permitAll()
-                    .requestMatchers("/actuator/info", "/actuator/health")
-                    .permitAll()
+                    .requestMatchers(HttpMethod.GET,"/google/callback").permitAll()
+                    .requestMatchers("/google/**").hasRole("ADMIN")
+                    .requestMatchers("/actuator/info", "/actuator/health").permitAll()
                     .anyRequest().authenticated()
             }
             .addFilterBefore(

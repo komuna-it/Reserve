@@ -26,7 +26,9 @@ enum class AuditType {
     USER_LOGIN_BLOCKED,
     USER_SESSION_REFRESH_FAILED,
     USER_EMAIL_VERIFIED,
-    USER_EMAIL_VERIFICATION_FAILED,;
+    USER_EMAIL_VERIFICATION_FAILED,
+    GOOGLE_CALENDAR_SYNCED,
+    GOOGLE_CALENDAR_SYNC_FAILED,;
 
     companion object {
         fun from(value: String): AuditType {

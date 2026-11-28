@@ -23,6 +23,10 @@ services:
       SPRING_DATASOURCE_PASSWORD: ${SPRING_DATASOURCE_PASSWORD:?Database password is required}
       RESERVE_TOKENS_SECRET: ${RESERVE_TOKENS_SECRET:?Token secret is required}
       JAVA_TOOL_OPTIONS: ${JAVA_TOOL_OPTIONS:--XX:+UnlockDiagnosticVMOptions -XX:-UseBASE64Intrinsics}
+      GOOGLE_CLIENT_ID: ${GOOGLE_CLIENT_ID}
+      GOOGLE_CLIENT_SECRET: ${GOOGLE_CLIENT_SECRET}
+      GOOGLE_REDIRECT_URI: ${GOOGLE_REDIRECT_URI}
+      FRONTEND_URL: ${FRONTEND_URL}
 
     networks:
       - reserve_net

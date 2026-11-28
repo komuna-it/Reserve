@@ -41,7 +41,8 @@ import java.time.ZoneId
 import java.time.ZoneOffset
 import java.time.format.DateTimeFormatter
 import java.util.Locale
-
+import org.springframework.context.ApplicationEventPublisher
+import site.komuna.reserve.google.ReservationGoogleSyncEvent
 
 @Service
 class ReservationService(
@@ -57,6 +58,7 @@ class ReservationService(
     private val pricingService: PricingService,
     private val organizationMemberService: OrganizationMemberService,
     private val auditService: AuditService,
+    private val applicationEventPublisher: ApplicationEventPublisher,
 ) {
     companion object {
         private val logger = KotlinLogging.logger {}
@@ -231,6 +233,19 @@ fun specification(filter: SearchReservationsFilter) =
                 "status" to response.status
             )
         )
+
+        // Schedule Google Calendar synchronization after transaction commit.
+        if (response.status in setOf(
+                ReservationStatus.CREATED,
+                ReservationStatus.CONFIRMED
+            )
+        ) {
+            applicationEventPublisher.publishEvent(
+                ReservationGoogleSyncEvent(
+                    reservationId = requireNotNull(response.id)
+                )
+            )
+        }
 
         return response
     }

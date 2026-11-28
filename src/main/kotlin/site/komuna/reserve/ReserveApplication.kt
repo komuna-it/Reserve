@@ -8,7 +8,8 @@ import org.springframework.scheduling.annotation.EnableAsync
 import org.springframework.scheduling.annotation.EnableScheduling
 import site.komuna.reserve.security.token.TokenProperties
 
-@EnableConfigurationProperties(TokenProperties::class)@SpringBootApplication
+@EnableConfigurationProperties(TokenProperties::class)
+@SpringBootApplication
 @ConfigurationPropertiesScan
 @EnableScheduling
 @EnableAsync

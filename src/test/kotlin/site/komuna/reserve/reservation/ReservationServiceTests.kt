@@ -28,6 +28,7 @@ import site.komuna.reserve.user.UserService
 import site.komuna.reserve.user.model.UserEntity
 import java.time.OffsetDateTime
 import kotlin.test.assertEquals
+import org.springframework.context.ApplicationEventPublisher
 
 class ReservationServiceTests {
 
@@ -43,6 +44,7 @@ class ReservationServiceTests {
     private val pricingService = mockk<PricingService>(relaxed = true)
     private val organizationMemberService = mockk<OrganizationMemberService>(relaxed = true)
     private val auditService = mockk<AuditService>(relaxed = true)
+    private val applicationEventPublisher = mockk<ApplicationEventPublisher>(relaxed = true)
 
     private val service = ReservationService(
         repository = repository,
@@ -57,7 +59,9 @@ class ReservationServiceTests {
         pricingService = pricingService,
         organizationMemberService = organizationMemberService,
         auditService = auditService,
-    )
+        applicationEventPublisher = applicationEventPublisher,
+
+        )
 
     private fun createReservation(
         status: ReservationStatus,

@@ -53,6 +53,12 @@ class ReservationEntity(
     @ManyToOne(fetch = FetchType.LAZY)
     @JoinColumn(name = "actor_id", nullable = false)
     var actor: UserEntity,
+
+    @field:Column(name = "google_synced", nullable = false)
+    var googleSynced: Boolean = false,
+
+    @field:Column(name = "google_event_id")
+    var googleEventId: String? = null,
 ) {
     constructor(request: CreateReservationRequest) : this(
         room = requireNotNull(request.room),
