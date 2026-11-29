@@ -13,13 +13,17 @@ import site.komuna.reserve.google.oauth.model.GoogleConnectionEntity
 import site.komuna.reserve.google.token.model.GoogleTokenResponse
 import java.time.OffsetDateTime
 import java.util.UUID
-
+import site.komuna.reserve.audit.AuditService
+import site.komuna.reserve.audit.model.AuditType
 @Service
 class GoogleOAuthService(
     private val googleRepository: GoogleRepository,
     private val properties: GoogleCalendarProperties,
     private val restClient: RestClient,
-) {
+    private val auditService: AuditService,
+
+
+    ) {
     companion object {
         private val logger = KotlinLogging.logger {}
     }
@@ -35,6 +39,15 @@ class GoogleOAuthService(
         connection.stateCreatedAt = OffsetDateTime.now()
 
         googleRepository.save(connection)
+
+        auditService.log(
+            type = AuditType.GOOGLE_OAUTH_CONNECT_INITIATED,
+            actor = null,
+            properties = mapOf(
+                "provider" to "GOOGLE",
+                "status" to "INITIATED"
+            )
+        )
 
         return UriComponentsBuilder
             .fromUriString(properties.authorizationUri)
@@ -52,60 +65,91 @@ class GoogleOAuthService(
 
     @Transactional
     fun handleCallback(code: String, state: String) {
-        val connection = googleRepository.findByIdForUpdate(1L)
-            ?: throw IllegalStateException("Google connection not initialized")
+        try {
+            val connection = googleRepository.findByIdForUpdate(1L)
+                ?: throw IllegalStateException("Google connection not initialized")
 
-        require(connection.oauthState == state && !state.isBlank()) {
-            "Invalid Google OAuth state"
-        }
+            require(connection.oauthState == state && state.isNotBlank()) {
+                "Invalid Google OAuth state"
+            }
 
-        require(
-            connection.stateCreatedAt != null &&
-                    connection.stateCreatedAt!!.isAfter(OffsetDateTime.now().minusMinutes(10))
-        ) {
-            "Google OAuth state has expired"
-        }
+            require(
+                connection.stateCreatedAt != null &&
+                        connection.stateCreatedAt!!.isAfter(
+                            OffsetDateTime.now().minusMinutes(10)
+                        )
+            ) {
+                "Google OAuth state has expired"
+            }
 
-        val form = LinkedMultiValueMap<String, String>().apply {
-            add("code", code)
-            add("client_id", properties.clientId)
-            add("client_secret", properties.clientSecret)
-            add("redirect_uri", properties.redirectUri)
-            add("grant_type", "authorization_code")
-        }
+            val form = LinkedMultiValueMap<String, String>().apply {
+                add("code", code)
+                add("client_id", properties.clientId)
+                add("client_secret", properties.clientSecret)
+                add("redirect_uri", properties.redirectUri)
+                add("grant_type", "authorization_code")
+            }
 
-        val tokenResponse = restClient.post()
-            .uri(properties.tokenUri)
-            .contentType(MediaType.APPLICATION_FORM_URLENCODED)
-            .body(form)
-            .retrieve()
-            .body(GoogleTokenResponse::class.java)
-            ?: throw IllegalStateException("Google returned an empty token response")
+            val tokenResponse = restClient.post()
+                .uri(properties.tokenUri)
+                .contentType(MediaType.APPLICATION_FORM_URLENCODED)
+                .body(form)
+                .retrieve()
+                .body(GoogleTokenResponse::class.java)
+                ?: throw IllegalStateException(
+                    "Google returned an empty token response"
+                )
 
-        val refreshToken = tokenResponse.refreshToken
-            ?: connection.refreshToken
-            ?: throw IllegalStateException(
-                "Google did not return a refresh token. Revoke the app's access in Google Account settings and try again."
+            val refreshToken = tokenResponse.refreshToken
+                ?: connection.refreshToken
+                ?: throw IllegalStateException(
+                    "Google did not return a refresh token. Revoke the app's access in Google Account settings and try again."
+                )
+
+            connection.refreshToken = refreshToken
+            connection.accessToken = tokenResponse.accessToken
+            connection.accessTokenExpiresAt = tokenResponse.expiresIn
+                ?.let { OffsetDateTime.now().plusSeconds(it) }
+
+            connection.connectedAt = OffsetDateTime.now()
+            connection.oauthState = null
+            connection.stateCreatedAt = null
+
+            googleRepository.save(connection)
+
+            auditService.log(
+                type = AuditType.GOOGLE_OAUTH_CONNECTED,
+                actor = null,
+                properties = mapOf(
+                    "provider" to "GOOGLE",
+                    "status" to "SUCCESS",
+                    "connectedAt" to connection.connectedAt.toString()
+                )
             )
 
-        connection.refreshToken = refreshToken
-        connection.accessToken = tokenResponse.accessToken
-        connection.accessTokenExpiresAt = tokenResponse.expiresIn
-            ?.let { OffsetDateTime.now().plusSeconds(it) }
+            logger.info { "Google Calendar account connected successfully" }
 
-        connection.connectedAt = OffsetDateTime.now()
-        connection.oauthState = null
-        connection.stateCreatedAt = null
+        } catch (exception: Exception) {
+            auditService.log(
+                type = AuditType.GOOGLE_OAUTH_CALLBACK_FAILED,
+                actor = null,
+                properties = mapOf(
+                    "provider" to "GOOGLE",
+                    "status" to "FAILED",
+                    "errorType" to exception::class.simpleName
+                )
+            )
 
-        googleRepository.save(connection)
-
-        logger.info { "Google Calendar account connected successfully" }
+            throw exception
+        }
     }
 
     @Transactional
     fun disconnect() {
         val connection = googleRepository.findByIdForUpdate(1L) ?: return
         val refreshToken = connection.refreshToken
+
+        var revokeSucceeded = true
 
         if (!refreshToken.isNullOrBlank()) {
             try {
@@ -121,6 +165,18 @@ class GoogleOAuthService(
                     .toBodilessEntity()
 
             } catch (exception: Exception) {
+                revokeSucceeded = false
+
+                auditService.log(
+                    type = AuditType.GOOGLE_OAUTH_REVOKE_FAILED,
+                    actor = null,
+                    properties = mapOf(
+                        "provider" to "GOOGLE",
+                        "status" to "FAILED",
+                        "errorType" to exception::class.simpleName
+                    )
+                )
+
                 logger.warn(exception) {
                     "Could not revoke Google token. Local disconnection will continue."
                 }
@@ -135,6 +191,16 @@ class GoogleOAuthService(
         connection.stateCreatedAt = null
 
         googleRepository.save(connection)
+
+        auditService.log(
+            type = AuditType.GOOGLE_OAUTH_DISCONNECTED,
+            actor = null,
+            properties = mapOf(
+                "provider" to "GOOGLE",
+                "status" to "SUCCESS",
+                "remoteRevokeSucceeded" to revokeSucceeded
+            )
+        )
 
         logger.info { "Google Calendar account disconnected" }
     }

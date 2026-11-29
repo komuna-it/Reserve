@@ -17,14 +17,17 @@ import site.komuna.reserve.reservation.model.ReservationEntity
 import site.komuna.reserve.reservation.model.ReservationStatus
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
-
+import site.komuna.reserve.audit.AuditService
+import site.komuna.reserve.audit.model.AuditType
 @Service
 class GoogleCalendarService(
     private val reservationRepository: ReservationRepository,
     private val googleTokenService: GoogleTokenService,
     private val properties: GoogleCalendarProperties,
     private val restClient: RestClient,
-) {
+    private val auditService: AuditService,
+
+    ) {
     companion object {
         private val logger = KotlinLogging.logger {}
         private val formatter = DateTimeFormatter.ISO_OFFSET_DATE_TIME
@@ -43,16 +46,38 @@ class GoogleCalendarService(
             }
 
         if (reservation.status !in syncableStatuses) {
+            auditService.log(
+                type = AuditType.GOOGLE_CALENDAR_SYNC_SKIPPED,
+                actor = null,
+                properties = mapOf(
+                    "reservationId" to reservationId,
+                    "reason" to "INVALID_STATUS",
+                    "reservationStatus" to reservation.status.name
+                )
+            )
+
             logger.info {
                 "Skipping Google sync for reservation $reservationId. Status: ${reservation.status}"
             }
+
             return
         }
 
         if (reservation.googleSynced) {
+            auditService.log(
+                type = AuditType.GOOGLE_CALENDAR_SYNC_SKIPPED,
+                actor = null,
+                properties = mapOf(
+                    "reservationId" to reservationId,
+                    "reason" to "ALREADY_SYNCED",
+                    "googleEventId" to reservation.googleEventId
+                )
+            )
+
             logger.info {
                 "Reservation $reservationId is already synchronized with Google Calendar"
             }
+
             return
         }
 
@@ -60,11 +85,10 @@ class GoogleCalendarService(
             ?.takeIf { it.isNotBlank() }
             ?: generateEventId(reservationId)
 
-        val accessToken = googleTokenService.getAccessToken()
-
-        val event = buildEvent(reservation, eventId)
-
         try {
+            val accessToken = googleTokenService.getAccessToken()
+            val event = buildEvent(reservation, eventId)
+
             val response = restClient.post()
                 .uri(properties.eventsUri)
                 .header(HttpHeaders.AUTHORIZATION, "Bearer $accessToken")
@@ -82,6 +106,18 @@ class GoogleCalendarService(
             reservation.googleSynced = true
 
             reservationRepository.save(reservation)
+
+            auditService.log(
+                type = AuditType.GOOGLE_CALENDAR_EVENT_CREATED,
+                actor = null,
+                properties = mapOf(
+                    "reservationId" to reservationId,
+                    "googleEventId" to createdEventId,
+                    "reservationStatus" to reservation.status.name,
+                    "roomId" to reservation.room.id,
+                    "organizationId" to reservation.organization?.id
+                )
+            )
 
             logger.info {
                 "Reservation $reservationId synchronized with Google Calendar. Event ID: $createdEventId"
@@ -101,14 +137,43 @@ class GoogleCalendarService(
 
             reservationRepository.save(reservation)
 
+            auditService.log(
+                type = AuditType.GOOGLE_CALENDAR_EVENT_ALREADY_EXISTS,
+                actor = null,
+                properties = mapOf(
+                    "reservationId" to reservationId,
+                    "googleEventId" to eventId,
+                    "status" to "ALREADY_EXISTS"
+                )
+            )
+
             logger.info {
                 "Google Calendar event $eventId already exists. Reservation $reservationId marked as synchronized."
             }
         }
+        catch (exception: Exception) {
+            auditService.log(
+                type = AuditType.GOOGLE_CALENDAR_SYNC_FAILED,
+                actor = null,
+                properties = mapOf(
+                    "reservationId" to reservationId,
+                    "status" to "FAILED",
+                    "errorType" to exception::class.simpleName
+                )
+            )
+
+            logger.error(exception) {
+                "Google Calendar synchronization failed for reservation $reservationId"
+            }
+
+            throw exception
+        }
     }
 
     private fun buildEvent(
-        reservation: ReservationEntity, eventId: String, ): GoogleCalendarEventRequest {
+        reservation: ReservationEntity,
+        eventId: String,
+    ): GoogleCalendarEventRequest {
         val zoneId = ZoneId.of(properties.timeZone)
 
         val start = reservation.startAt
@@ -135,7 +200,7 @@ class GoogleCalendarService(
         }
 
         return GoogleCalendarEventRequest(
-            id = generateEventId(requireNotNull(reservation.id)),
+            id = eventId,
             summary = "${reservation.room.name} – ${reservation.user.nick}",
             description = description,
             start = GoogleCalendarEventDateTime(

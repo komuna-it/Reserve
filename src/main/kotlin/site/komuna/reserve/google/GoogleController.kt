@@ -13,13 +13,16 @@ import site.komuna.reserve.google.calendar.model.GoogleCalendarProperties
 import site.komuna.reserve.google.oauth.GoogleOAuthService
 import site.komuna.reserve.google.oauth.model.GoogleConnectResponse
 import java.net.URI
-
+import site.komuna.reserve.audit.AuditService
+import site.komuna.reserve.audit.model.AuditType
 @RestController
 @RequestMapping("/google")
 class GoogleController(
     private val googleService: GoogleOAuthService,
     private val properties: GoogleCalendarProperties,
-) {
+    private val auditService: AuditService,
+
+    ) {
     companion object {
         private val logger = KotlinLogging.logger {}
     }
