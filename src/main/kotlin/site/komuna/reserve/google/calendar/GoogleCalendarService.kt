@@ -4,7 +4,9 @@ import io.github.oshai.kotlinlogging.KotlinLogging
 import org.springframework.http.HttpHeaders
 import org.springframework.http.MediaType
 import org.springframework.stereotype.Service
+import org.springframework.transaction.annotation.Propagation
 import org.springframework.transaction.annotation.Transactional
+import org.springframework.transaction.support.TransactionSynchronizationManager
 import org.springframework.web.client.HttpClientErrorException
 import org.springframework.web.client.RestClient
 import site.komuna.reserve.google.calendar.model.GoogleCalendarProperties
@@ -38,8 +40,13 @@ class GoogleCalendarService(
         )
     }
 
-    @Transactional
+    @Transactional(propagation = Propagation.REQUIRES_NEW)
     fun syncReservation(reservationId: Long) {
+        logger.info {
+            "Transaction active: ${
+                TransactionSynchronizationManager.isActualTransactionActive()
+            }"
+        }
         val reservation = reservationRepository.findById(reservationId)
             .orElseThrow {
                 IllegalStateException("Reservation $reservationId not found")
