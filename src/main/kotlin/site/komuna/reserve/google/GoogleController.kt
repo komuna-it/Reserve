@@ -21,7 +21,7 @@ class GoogleController(
         private val logger = KotlinLogging.logger {}
     }
     @GetMapping("/connect")
-    @PreAuthorize("hasRole('ADMIN')")
+    @PreAuthorize("hasRole('MANAGER')")
     fun connect(): GoogleConnectResponse =
         GoogleConnectResponse(
             url = googleService.connect()
@@ -46,14 +46,14 @@ class GoogleController(
     }
 
     @PostMapping("/disconnect")
-    @PreAuthorize("hasRole('ADMIN')")
+    @PreAuthorize("hasRole('MANAGER')")
     fun disconnect(): ResponseEntity<Void> {
         googleService.disconnect()
         return ResponseEntity.noContent().build()
     }
 
     @GetMapping("/status")
-    @PreAuthorize("hasRole('ADMIN')")
+    @PreAuthorize("hasRole('MANAGER')")
     fun status(): Map<String, Boolean> =
         mapOf("connected" to googleService.isConnected())
 }
