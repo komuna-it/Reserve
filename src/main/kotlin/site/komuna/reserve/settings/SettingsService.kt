@@ -31,7 +31,7 @@ class SettingsService(
 
         entity.value = value
         val response = repository.save(entity)
-        
+
         cache[settingsKey] = response
         applyChanges(response)
 
@@ -53,7 +53,7 @@ class SettingsService(
             throw CannotGetValueException(key.name)
         }
 
-        if(key.isSensitive && (requestedBy.role != Role.ADMIN && requestedBy.role != Role.MANAGER)) {
+        if (key.isSensitive && (requestedBy.role != Role.ADMIN && requestedBy.role != Role.MANAGER)) {
             logger.warn { "User with id ${requestedBy.id} tried to get sensitive settings" }
             throw CannotGetValueException(key.name)
         }
@@ -65,25 +65,12 @@ class SettingsService(
      * Returns all settings that are not sensitive or database only
      */
     fun getAllSettings(requestedBy: UserEntity): List<SettingsEntity> {
-        val response = ArrayList<SettingsEntity>()
-
-        if (requestedBy.role == Role.ADMIN || requestedBy.role == Role.MANAGER) {
-            cache.forEach { (key, value) ->
-                if(!value.databaseOnly) {
-                    response.add(value)
-                }
-            }
+        return cache.values.filter { setting ->
+            !setting.databaseOnly &&
+                    (requestedBy.role == Role.ADMIN ||
+                            requestedBy.role == Role.MANAGER ||
+                            !setting.isSensitive)
         }
-        else {
-            cache.forEach { (key, value) ->
-                if(!value.databaseOnly && !value.isSensitive) {
-                    response.add(value)
-                }
-            }
-            return response
-        }
-
-        return response
     }
 
     fun getStringValue(key: SettingsKey): String {
@@ -135,20 +122,25 @@ class SettingsService(
                 )
 
                 cache[key] = value
-            }
-            else {
+            } else {
                 // Get settings from database and put it in a cache
                 cache[key] = repository.findById(key).get()
 
-                if(cache[key]?.value!!.contains("password")) {
+                if (cache[key]?.value!!.contains("password")) {
                     logger.info { "Found settings with key: ${key.name} in database, value: PASSWORD_HIDDEN" }
-                }
-                else {
+                } else {
                     logger.info { "Found settings with key: ${key.name} in database, value: ${cache[key]?.value}" }
                 }
             }
         }
 
         logger.info { "Settings initialized" }
+    }
+
+    // For contact and homepage
+    fun getPublicSettings(): List<SettingsEntity> {
+        return cache.values.filter { setting ->
+            !setting.databaseOnly && !setting.isSensitive
+        }
     }
 }

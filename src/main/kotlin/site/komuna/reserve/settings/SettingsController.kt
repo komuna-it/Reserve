@@ -64,6 +64,16 @@ class SettingsController(
         return ResponseEntity.ok(settings)
     }
 
+    @GetMapping("/public")
+    fun getPublicSettings(): ResponseEntity<List<SettingsDto>> {
+        logger.info { "Received a request to get public settings" }
+
+        val settings = service.getPublicSettings()
+            .map { SettingsDto(it) }
+
+        return ResponseEntity.ok(settings)
+    }
+
     @PostMapping("/reload")
     fun reloadSettings(): ResponseEntity<Void> {
         service.initialize()
