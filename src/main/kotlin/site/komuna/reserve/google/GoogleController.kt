@@ -9,12 +9,15 @@ import org.springframework.web.bind.annotation.PostMapping
 import org.springframework.web.bind.annotation.RequestMapping
 import org.springframework.web.bind.annotation.RequestParam
 import org.springframework.web.bind.annotation.RestController
+import site.komuna.reserve.google.calendar.model.GoogleCalendarProperties
+import site.komuna.reserve.google.oauth.GoogleOAuthService
+import site.komuna.reserve.google.oauth.model.GoogleConnectResponse
 import java.net.URI
 
 @RestController
 @RequestMapping("/google")
 class GoogleController(
-    private val googleService: GoogleService,
+    private val googleService: GoogleOAuthService,
     private val properties: GoogleCalendarProperties,
 ) {
     companion object {

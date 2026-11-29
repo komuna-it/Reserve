@@ -42,7 +42,7 @@ import java.time.ZoneOffset
 import java.time.format.DateTimeFormatter
 import java.util.Locale
 import org.springframework.context.ApplicationEventPublisher
-import site.komuna.reserve.google.ReservationGoogleSyncEvent
+import site.komuna.reserve.google.calendar.model.ReservationGoogleSyncEvent
 
 @Service
 class ReservationService(
@@ -298,13 +298,23 @@ fun specification(filter: SearchReservationsFilter) =
         )
     }
 
-    fun confirmReservation(reservationId: Long, approvedBy: Long): ReservationEntity {
+    @Transactional
+    fun confirmReservation(
+        reservationId: Long,
+        approvedBy: Long
+    ): ReservationEntity {
         val user = userService.findById(approvedBy)
         val reservation = findById(reservationId)
 
         val response = confirmReservation(reservation, user)
 
         emitReservationApproved(response)
+
+        applicationEventPublisher.publishEvent(
+            ReservationGoogleSyncEvent(
+                reservationId = requireNotNull(response.id)
+            )
+        )
 
         return response
     }

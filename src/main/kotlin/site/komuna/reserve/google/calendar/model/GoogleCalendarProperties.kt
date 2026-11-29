@@ -1,4 +1,4 @@
-package site.komuna.reserve.google
+package site.komuna.reserve.google.calendar.model
 
 
 import org.springframework.boot.context.properties.ConfigurationProperties

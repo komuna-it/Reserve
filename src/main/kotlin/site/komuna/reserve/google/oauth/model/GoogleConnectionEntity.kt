@@ -1,4 +1,4 @@
-package site.komuna.reserve.google
+package site.komuna.reserve.google.oauth.model
 
 import jakarta.persistence.Column
 import jakarta.persistence.Entity
@@ -14,6 +14,12 @@ class GoogleConnectionEntity(
 
     @field:Column(name = "refresh_token", columnDefinition = "TEXT")
     var refreshToken: String? = null,
+
+    @field:Column(name = "access_token", columnDefinition = "TEXT")
+    var accessToken: String? = null,
+
+    @field:Column(name = "access_token_expires_at")
+    var accessTokenExpiresAt: OffsetDateTime? = null,
 
     @field:Column(name = "oauth_state")
     var oauthState: String? = null,

@@ -1,4 +1,4 @@
-package site.komuna.reserve.google
+package site.komuna.reserve.google.oauth
 
 import io.github.oshai.kotlinlogging.KotlinLogging
 import org.springframework.http.MediaType
@@ -7,14 +7,15 @@ import org.springframework.transaction.annotation.Transactional
 import org.springframework.util.LinkedMultiValueMap
 import org.springframework.web.client.RestClient
 import org.springframework.web.util.UriComponentsBuilder
-import site.komuna.reserve.google.GoogleCalendarProperties
-import site.komuna.reserve.google.GoogleConnectionEntity
-import site.komuna.reserve.google.GoogleRepository
+import site.komuna.reserve.google.oauth.GoogleRepository
+import site.komuna.reserve.google.calendar.model.GoogleCalendarProperties
+import site.komuna.reserve.google.oauth.model.GoogleConnectionEntity
+import site.komuna.reserve.google.token.model.GoogleTokenResponse
 import java.time.OffsetDateTime
 import java.util.UUID
 
 @Service
-class GoogleService(
+class GoogleOAuthService(
     private val googleRepository: GoogleRepository,
     private val properties: GoogleCalendarProperties,
     private val restClient: RestClient,
@@ -22,14 +23,14 @@ class GoogleService(
     companion object {
         private val logger = KotlinLogging.logger {}
     }
-    /**
-     * Generates Google OAuth URL and stores a one-time state value.
-     */
+
     @Transactional
     fun connect(): String {
         val state = UUID.randomUUID().toString()
 
-        val connection = getOrCreateConnection()
+        val connection = googleRepository.findById(1L)
+            .orElseGet { GoogleConnectionEntity() }
+
         connection.oauthState = state
         connection.stateCreatedAt = OffsetDateTime.now()
 
@@ -49,24 +50,18 @@ class GoogleService(
             .toUriString()
     }
 
-    /**
-     * Validates OAuth state, exchanges authorization code for tokens
-     * and stores the refresh token.
-     */
     @Transactional
     fun handleCallback(code: String, state: String) {
-        val connection = googleRepository.findById(1L)
-            .orElseThrow { IllegalStateException("Google connection not initialized") }
+        val connection = googleRepository.findByIdForUpdate(1L)
+            ?: throw IllegalStateException("Google connection not initialized")
 
-        val storedState = connection.oauthState
-        val stateCreatedAt = connection.stateCreatedAt
-
-        require(!storedState.isNullOrBlank() && storedState == state) {
+        require(connection.oauthState == state && !state.isBlank()) {
             "Invalid Google OAuth state"
         }
 
-        require(stateCreatedAt != null &&
-                stateCreatedAt.isAfter(OffsetDateTime.now().minusMinutes(10))
+        require(
+            connection.stateCreatedAt != null &&
+                    connection.stateCreatedAt!!.isAfter(OffsetDateTime.now().minusMinutes(10))
         ) {
             "Google OAuth state has expired"
         }
@@ -87,8 +82,6 @@ class GoogleService(
             .body(GoogleTokenResponse::class.java)
             ?: throw IllegalStateException("Google returned an empty token response")
 
-        // Google may omit refresh_token if the user has already authorized the app.
-        // In that case, retain the previously stored token.
         val refreshToken = tokenResponse.refreshToken
             ?: connection.refreshToken
             ?: throw IllegalStateException(
@@ -96,21 +89,22 @@ class GoogleService(
             )
 
         connection.refreshToken = refreshToken
-        connection.connectedAt = OffsetDateTime.now()
+        connection.accessToken = tokenResponse.accessToken
+        connection.accessTokenExpiresAt = tokenResponse.expiresIn
+            ?.let { OffsetDateTime.now().plusSeconds(it) }
 
-        // State is single-use.
+        connection.connectedAt = OffsetDateTime.now()
         connection.oauthState = null
         connection.stateCreatedAt = null
 
         googleRepository.save(connection)
+
+        logger.info { "Google Calendar account connected successfully" }
     }
 
-    /**
-     * Revokes Google's token and removes the local connection.
-     */
     @Transactional
     fun disconnect() {
-        val connection = googleRepository.findById(1L).orElse(null) ?: return
+        val connection = googleRepository.findByIdForUpdate(1L) ?: return
         val refreshToken = connection.refreshToken
 
         if (!refreshToken.isNullOrBlank()) {
@@ -125,19 +119,24 @@ class GoogleService(
                     .body(form)
                     .retrieve()
                     .toBodilessEntity()
+
             } catch (exception: Exception) {
-                // Local disconnection should still happen if Google's revoke
-                // endpoint is temporarily unavailable.
-                // Log the exception here, but never log the token itself.
+                logger.warn(exception) {
+                    "Could not revoke Google token. Local disconnection will continue."
+                }
             }
         }
 
         connection.refreshToken = null
+        connection.accessToken = null
+        connection.accessTokenExpiresAt = null
         connection.connectedAt = null
         connection.oauthState = null
         connection.stateCreatedAt = null
 
         googleRepository.save(connection)
+
+        logger.info { "Google Calendar account disconnected" }
     }
 
     @Transactional(readOnly = true)
@@ -145,24 +144,4 @@ class GoogleService(
         googleRepository.findById(1L)
             .map { !it.refreshToken.isNullOrBlank() }
             .orElse(false)
-
-    private fun getOrCreateConnection(): GoogleConnectionEntity =
-        googleRepository.findById(1L)
-            .orElseGet { GoogleConnectionEntity() }
 }
-
-data class GoogleTokenResponse(
-    @com.fasterxml.jackson.annotation.JsonProperty("access_token")
-    val accessToken: String? = null,
-
-    @com.fasterxml.jackson.annotation.JsonProperty("expires_in")
-    val expiresIn: Long? = null,
-
-    @com.fasterxml.jackson.annotation.JsonProperty("refresh_token")
-    val refreshToken: String? = null,
-
-    @com.fasterxml.jackson.annotation.JsonProperty("token_type")
-    val tokenType: String? = null,
-
-    val scope: String? = null,
-)
