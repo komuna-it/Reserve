@@ -1,5 +1,6 @@
 package site.komuna.reserve.google
 
+import io.github.oshai.kotlinlogging.KotlinLogging
 import org.springframework.http.HttpStatus
 import org.springframework.http.ResponseEntity
 import org.springframework.security.access.prepost.PreAuthorize
@@ -16,7 +17,9 @@ class GoogleController(
     private val googleService: GoogleService,
     private val properties: GoogleCalendarProperties,
 ) {
-
+    companion object {
+        private val logger = KotlinLogging.logger {}
+    }
     @GetMapping("/connect")
     @PreAuthorize("hasRole('ADMIN')")
     fun connect(): GoogleConnectResponse =
@@ -29,7 +32,12 @@ class GoogleController(
         @RequestParam code: String,
         @RequestParam state: String,
     ): ResponseEntity<Void> {
+
+        logger.info { "Google callback reached" }
+
         googleService.handleCallback(code, state)
+
+        logger.info { "After Google callback" }
 
         return ResponseEntity
             .status(HttpStatus.FOUND)

@@ -1,5 +1,6 @@
 package site.komuna.reserve.google
 
+import io.github.oshai.kotlinlogging.KotlinLogging
 import org.springframework.http.MediaType
 import org.springframework.stereotype.Service
 import org.springframework.transaction.annotation.Transactional
@@ -18,7 +19,9 @@ class GoogleService(
     private val properties: GoogleCalendarProperties,
     private val restClient: RestClient,
 ) {
-
+    companion object {
+        private val logger = KotlinLogging.logger {}
+    }
     /**
      * Generates Google OAuth URL and stores a one-time state value.
      */
